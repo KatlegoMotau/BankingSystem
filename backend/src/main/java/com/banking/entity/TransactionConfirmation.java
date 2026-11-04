@@ -51,7 +51,11 @@ public class TransactionConfirmation {
 
     @PrePersist
     public void prePersist() {
-        confirmationDate = LocalDateTime.now();
+
+        if(confirmationStatus == null)
+        {
+            confirmationStatus = ConfirmationStatus.PENDING;
+        }
     }
 
     public enum ConfirmationStatus {
