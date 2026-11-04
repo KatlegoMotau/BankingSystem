@@ -25,6 +25,9 @@ public class Account {
 
     private LocalDate createdDate;
 
+    @Column(nullable = false)
+    private boolean active = true;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private AppUser appUser;
@@ -38,14 +41,15 @@ public class Account {
     public Account() {
     }
 
-    public Account(Long id, Integer accountNumber, String accountType, BigDecimal balance, LocalDate createdDate, AppUser appUser, List<Transaction> outgoingTransactions, List<Transaction> incomingTransactions) {
+    public Account(Long id, Integer accountNumber, String accountType, BigDecimal balance, LocalDate createdDate, boolean active, List<Transaction> outgoingTransactions, AppUser appUser, List<Transaction> incomingTransactions) {
         this.id = id;
         this.accountNumber = accountNumber;
         this.accountType = accountType;
         this.balance = balance;
         this.createdDate = createdDate;
-        this.appUser = appUser;
+        this.active = active;
         this.outgoingTransactions = outgoingTransactions;
+        this.appUser = appUser;
         this.incomingTransactions = incomingTransactions;
     }
 
@@ -108,5 +112,21 @@ public class Account {
 
     public List<Transaction> getIncomingTransactions() {
         return incomingTransactions;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
+    public void setOutgoingTransactions(List<Transaction> outgoingTransactions) {
+        this.outgoingTransactions = outgoingTransactions;
+    }
+
+    public void setIncomingTransactions(List<Transaction> incomingTransactions) {
+        this.incomingTransactions = incomingTransactions;
     }
 }

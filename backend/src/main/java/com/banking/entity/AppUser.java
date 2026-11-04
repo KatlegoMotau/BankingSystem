@@ -1,5 +1,6 @@
 package com.banking.entity;
 
+import com.banking.enums.Role;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -49,7 +50,7 @@ public class AppUser {
     private String email;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 8, max = 72, message = "Password must be 8–72 characters")
+    @Size(min = 8, max = 12, message = "Password must be 8–12 characters")
     private String passwordHash;
 
     private LocalDate createdDate;
@@ -57,14 +58,24 @@ public class AppUser {
     @OneToMany(mappedBy = "appUser")
     private List<Account> accounts = new ArrayList<>();
 
+    // Account status
+    private boolean active = true;
+
+    @Column(nullable = false)
+    private boolean deleted = false;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Role role = Role.APP_USER;
+
     public AppUser() {
     }
 
-    public AppUser(Long id, String firstName, String lastName, String middleName, String gender, LocalDate birthDate, String idNumber, String address, String employmentStatus, String email, String passwordHash, LocalDate createdDate, List<Account> accounts) {
+    public AppUser(Long id, String firstName, String middleName, String lastName, String gender, LocalDate birthDate, String idNumber, String address, String employmentStatus, String email, String passwordHash, LocalDate createdDate, List<Account> accounts, boolean active, boolean deleted, Role role) {
         this.id = id;
         this.firstName = firstName;
-        this.lastName = lastName;
         this.middleName = middleName;
+        this.lastName = lastName;
         this.gender = gender;
         this.birthDate = birthDate;
         this.idNumber = idNumber;
@@ -74,6 +85,9 @@ public class AppUser {
         this.passwordHash = passwordHash;
         this.createdDate = createdDate;
         this.accounts = accounts;
+        this.active = active;
+        this.deleted = deleted;
+        this.role = role;
     }
 
     @PrePersist
@@ -184,5 +198,29 @@ public class AppUser {
 
     public List<Account> getAccounts() {
         return accounts;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
+    public Role getRole() {
+        return role;
+    }
+
+    public void setRole(Role role) {
+        this.role = role;
+    }
+
+    public boolean isDeleted() {
+        return deleted;
+    }
+
+    public void setDeleted(boolean deleted) {
+        this.deleted = deleted;
     }
 }
