@@ -2,7 +2,11 @@ package com.banking.service;
 
 import com.banking.entity.Account;
 import com.banking.entity.Transaction;
+import com.banking.entity.TransactionConfirmation;
+import com.banking.enums.TransactionStatus;
+import com.banking.exception.ResourceNotFoundException;
 import com.banking.repository.AccountRepository;
+import com.banking.repository.TransactionConfirmationRepository;
 import com.banking.repository.TransactionRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
@@ -16,10 +20,12 @@ public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final AccountRepository accountRepository;
+    private final TransactionConfirmationRepository transactionConfirmationRepository;
 
-    public TransactionService(TransactionRepository transactionRepository, AccountRepository accountRepository) {
+    public TransactionService(TransactionRepository transactionRepository, AccountRepository accountRepository, TransactionConfirmationRepository transactionConfirmationRepository) {
         this.transactionRepository = transactionRepository;
         this.accountRepository = accountRepository;
+        this.transactionConfirmationRepository = transactionConfirmationRepository;
     }
 
     // Transfer simulated funds between two accounts
@@ -40,11 +46,11 @@ public class TransactionService {
 
         // Find the source account
         Account sourceAccount = accountRepository.findByAccountNumber(sourceAccountNumber).orElseThrow(() ->
-                        new RuntimeException("Source account not found"));
+                        new ResourceNotFoundException("Source account not found"));
 
         // Find the destination account
         Account destinationAccount = accountRepository.findByAccountNumber(destinationAccountNumber).orElseThrow(() ->
-                        new RuntimeException("Destination account not found"));
+                        new ResourceNotFoundException("Destination account not found"));
 
         // Verify that the source account belongs to the requesting user
         if (!sourceAccount.getAppUser().getId().equals(userId))
@@ -58,7 +64,7 @@ public class TransactionService {
             throw new IllegalArgumentException("Insufficient funds");
         }
 
-        // Deduct the amount from the source account
+        /* Deduct the amount from the source account
         sourceAccount.setBalance(sourceAccount.getBalance().subtract(amount));
 
         // Add the amount to the destination account
@@ -66,7 +72,7 @@ public class TransactionService {
 
         // Save the updated account balances
         accountRepository.save(sourceAccount);
-        accountRepository.save(destinationAccount);
+        accountRepository.save(destinationAccount); */
 
         // Create a transaction record
         Transaction transaction = new Transaction();
@@ -74,13 +80,27 @@ public class TransactionService {
         transaction.setReferenceNumber(UUID.randomUUID().toString());
         transaction.setTransactionType("TRANSFER");
         transaction.setAmount(amount);
-        transaction.setStatus("COMPLETED");
+        transaction.setStatus(TransactionStatus.PENDING);
         transaction.setDescription("Account transfer");
         transaction.setSourceAccount(sourceAccount);
         transaction.setDestinationAccount(destinationAccount);
 
-        // Save and return the transaction
-        return transactionRepository.save(transaction);
+        // Save the transaction first
+        Transaction savedTransaction = transactionRepository.save(transaction);
+
+        // Create a confirmation record for the transaction
+        TransactionConfirmation confirmation = new TransactionConfirmation();
+
+        confirmation.setTransaction(savedTransaction);
+        confirmation.setConfirmationReference(UUID.randomUUID().toString());
+        confirmation.setConfirmationStatus(TransactionConfirmation.ConfirmationStatus.PENDING);
+        confirmation.setTransactionType(savedTransaction.getTransactionType());
+
+        // Save the confirmation record
+        transactionConfirmationRepository.save(confirmation);
+
+        // Return the saved transaction
+        return savedTransaction;
     }
 
     // Retrieve a transaction by ID
@@ -93,7 +113,7 @@ public class TransactionService {
     public Transaction getTransactionByReference(String referenceNumber) {
 
         return transactionRepository.findByReferenceNumber(referenceNumber).orElseThrow(() ->
-                        new RuntimeException("Transaction not found: " + referenceNumber));
+                        new ResourceNotFoundException("Transaction not found: " + referenceNumber));
     }
 
     // Retrieve transactions belonging to an account

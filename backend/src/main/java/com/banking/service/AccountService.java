@@ -1,7 +1,11 @@
+
 package com.banking.service;
 
+import com.banking.dto.request.AccountRequest;
+import com.banking.dto.response.AccountResponse;
 import com.banking.entity.Account;
 import com.banking.entity.AppUser;
+import com.banking.exception.ResourceNotFoundException;
 import com.banking.repository.AccountRepository;
 import com.banking.repository.AppUserRepository;
 import org.springframework.stereotype.Service;
@@ -24,20 +28,44 @@ public class AccountService {
         this.appUserRepository = appUserRepository;
     }
 
-    public Account createAccount(Long userId, String accountType) {
+    // Convert Account entity into AccountResponse DTO
+    private AccountResponse convertToResponse(Account account) {
+
+        AccountResponse response = new AccountResponse();
+
+        response.setId(account.getId());
+        response.setAccountNumber(account.getAccountNumber());
+        response.setAccountType(account.getAccountType());
+        response.setBalance(account.getBalance());
+        response.setCreatedDate(account.getCreatedDate());
+        response.setActive(account.isActive());
+
+        return response;
+    }
+
+    // Create a new account
+    public AccountResponse createAccount(Long userId, AccountRequest request) {
 
         // Find the user who owns the account
-        AppUser appUser = appUserRepository.findById(userId).orElseThrow(() ->
-                        new RuntimeException("User not found with ID: " + userId));
+        AppUser appUser = appUserRepository.findByIdAndDeletedFalse(userId).orElseThrow(() ->
+                new ResourceNotFoundException("User not found with ID: " + userId));
 
-        // Checks whether the user is active
-        if (!appUser.isActive())
+        // Check whether the user is active
+        if(!appUser.isActive())
         {
             throw new IllegalArgumentException("Cannot create an account for an inactive user");
         }
 
+        // Get account type from request
+        if(request == null || request.getAccountType() == null)
+        {
+            throw new IllegalArgumentException("Account type is required");
+        }
+
+        String accountType = request.getAccountType().trim().toUpperCase();
+
         // Validate account type
-        if (accountType == null || !List.of("SAVINGS", "CHEQUE", "BUSINESS").contains(accountType.trim().toUpperCase()))
+        if(!List.of("SAVINGS", "CHEQUE", "BUSINESS").contains(accountType))
         {
             throw new IllegalArgumentException("Invalid account type");
         }
@@ -46,11 +74,14 @@ public class AccountService {
         Account account = new Account();
 
         account.setAccountNumber(generateAccountNumber());
-        account.setAccountType(accountType.trim().toUpperCase());
-        account.setBalance(BigDecimal.ZERO);
+        account.setAccountType(accountType);
+        account.setBalance(request.getBalance());
         account.setAppUser(appUser);
 
-        return accountRepository.save(account);
+        // Save account and return response DTO
+        Account savedAccount = accountRepository.save(account);
+
+        return convertToResponse(savedAccount);
     }
 
     // Generate a unique eight-digit account number
@@ -61,33 +92,42 @@ public class AccountService {
         do
         {
             accountNumber = 10_000_000 + RANDOM.nextInt(90_000_000);
+
         }
-        while (accountRepository.existsByAccountNumber(accountNumber));
+        while(accountRepository.existsByAccountNumber(accountNumber));
 
         return accountNumber;
     }
 
     // Retrieve an account by account number
-    public Account getAccountByAccountNumber(Integer accountNumber) {
+    public AccountResponse getAccountByAccountNumber(Integer accountNumber) {
 
-        return accountRepository.findByAccountNumber(accountNumber).orElseThrow(() ->
-                        new RuntimeException("Account not found: " + accountNumber));
+        Account account = accountRepository.findByAccountNumber(accountNumber).orElseThrow(() ->
+                new ResourceNotFoundException("Account not found: " + accountNumber));
+
+        return convertToResponse(account);
     }
 
     // Retrieve all accounts belonging to a particular user
-    public List<Account> getAccountsByUserId(Long userId) {
+    public List<AccountResponse> getAccountsByUserId(Long userId) {
 
-        if (!appUserRepository.existsById(userId))
-        {
-            throw new RuntimeException("User not found with ID: " + userId);
-        }
+        // Check whether the user exists and has not been deleted
+        AppUser appUser = appUserRepository.findByIdAndDeletedFalse(userId).orElseThrow(() ->
+                new ResourceNotFoundException("User not found with ID: " + userId));
 
-        return accountRepository.findByAppUser_Id(userId);
+        // Retrieve the user's accounts
+        List<Account> accounts = accountRepository.findByAppUser_Id(userId);
+
+        // Convert each account into an AccountResponse
+        return accounts.stream().map(this::convertToResponse).toList();
     }
 
     // Retrieve all accounts
-    public List<Account> getAllAccounts() {
+    public List<AccountResponse> getAllAccounts() {
 
-        return accountRepository.findAll();
+        List<Account> accounts = accountRepository.findAll();
+
+        return accounts.stream().map(this::convertToResponse).toList();
     }
 }
+

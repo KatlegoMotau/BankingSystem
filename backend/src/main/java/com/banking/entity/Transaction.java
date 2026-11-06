@@ -1,5 +1,6 @@
 package com.banking.entity;
 
+import com.banking.enums.TransactionStatus;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -15,15 +16,19 @@ public class Transaction {
     private Long id;
 
     @NotBlank(message = "Reference number is required")
-    private  String referenceNumber;
+    @Column(unique = true, nullable = false)
+    private String referenceNumber;
 
     @NotBlank(message = "Transaction type is required")
     private  String transactionType;
 
     @NotNull(message = "Amount is required")
+    @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
-    private String status;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private TransactionStatus status;
 
     @NotBlank(message = "Transaction description is required")
     private String description;
@@ -44,7 +49,7 @@ public class Transaction {
     public Transaction() {
     }
 
-    public Transaction(Long id, String referenceNumber, String transactionType, BigDecimal amount, String status, String description, Account sourceAccount, Account destinationAccount, LocalDate createdDate, TransactionConfirmation confirmation) {
+    public Transaction(Long id, String referenceNumber, String transactionType, BigDecimal amount, TransactionStatus status, String description, Account sourceAccount, Account destinationAccount, LocalDate createdDate, TransactionConfirmation confirmation) {
         this.id = id;
         this.referenceNumber = referenceNumber;
         this.transactionType = transactionType;
@@ -94,11 +99,11 @@ public class Transaction {
         this.amount = amount;
     }
 
-    public String getStatus() {
+    public TransactionStatus getStatus() {
         return status;
     }
 
-    public void setStatus(String status) {
+    public void setStatus(TransactionStatus status) {
         this.status = status;
     }
 
@@ -132,5 +137,13 @@ public class Transaction {
 
     public void setCreatedDate(LocalDate createdDate) {
         this.createdDate = createdDate;
+    }
+
+    public TransactionConfirmation getConfirmation() {
+        return confirmation;
+    }
+
+    public void setConfirmation(TransactionConfirmation confirmation) {
+        this.confirmation = confirmation;
     }
 }

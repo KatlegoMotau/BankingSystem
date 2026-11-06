@@ -15,12 +15,13 @@ public class Account {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(unique = true)
+    @Column(unique = true, nullable = false)
     private Integer accountNumber;
 
     @NotBlank(message = "Account type is required")
     private String accountType;
 
+    @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal balance;
 
     private LocalDate createdDate;
@@ -41,15 +42,15 @@ public class Account {
     public Account() {
     }
 
-    public Account(Long id, Integer accountNumber, String accountType, BigDecimal balance, LocalDate createdDate, boolean active, List<Transaction> outgoingTransactions, AppUser appUser, List<Transaction> incomingTransactions) {
+    public Account(Long id, Integer accountNumber, String accountType, BigDecimal balance, LocalDate createdDate, boolean active, AppUser appUser, List<Transaction> outgoingTransactions, List<Transaction> incomingTransactions) {
         this.id = id;
         this.accountNumber = accountNumber;
         this.accountType = accountType;
         this.balance = balance;
         this.createdDate = createdDate;
         this.active = active;
-        this.outgoingTransactions = outgoingTransactions;
         this.appUser = appUser;
+        this.outgoingTransactions = outgoingTransactions;
         this.incomingTransactions = incomingTransactions;
     }
 
