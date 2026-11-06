@@ -1,11 +1,19 @@
 package com.banking.service;
 
+import com.banking.dto.request.ChangePasswordRequest;
+import com.banking.dto.request.RegisterRequest;
+import com.banking.dto.request.UpdateUserRequest;
+import com.banking.dto.response.AppUserResponse;
 import com.banking.entity.AppUser;
+import com.banking.enums.Role;
+import com.banking.exception.DuplicateResourceException;
+import com.banking.exception.ResourceNotFoundException;
 import com.banking.repository.AppUserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class AppUserService {
@@ -18,88 +26,176 @@ public class AppUserService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    // Register a new user
-    public AppUser registerUser(AppUser appUser) {
+    // Convert AppUser entity into AppUserResponse DTO
+    private AppUserResponse convertToResponse(AppUser appUser) {
 
-        // Checks if email already exists
-        if (appUserRepository.existsByEmail(appUser.getEmail()))
-        {
-            throw new IllegalArgumentException("Email is already registered");
-        }
+        AppUserResponse response = new AppUserResponse();
 
-        // Checks if ID number already exists
-        if (appUserRepository.existsByIdNumber(appUser.getIdNumber()))
-        {
-            throw new IllegalArgumentException("ID number is already registered");
-        }
+        response.setId(appUser.getId());
+        response.setFirstName(appUser.getFirstName());
+        response.setMiddleName(appUser.getMiddleName());
+        response.setLastName(appUser.getLastName());
+        response.setGender(appUser.getGender());
+        response.setBirthDate(appUser.getBirthDate());
+        response.setIdNumber(appUser.getIdNumber());
+        response.setEmail(appUser.getEmail());
+        response.setAddress(appUser.getAddress());
+        response.setEmploymentStatus(appUser.getEmploymentStatus());
+        response.setRole(appUser.getRole());
+        response.setActive(appUser.isActive());
 
-        // Hash the password before saving
-        appUser.setPasswordHash(passwordEncoder.encode(appUser.getPasswordHash()));
-
-        return appUserRepository.save(appUser);
+        return response;
     }
 
-    // Retrieve all users
-    public List<AppUser> getAllUsers(){
-        return appUserRepository.findAll();
+    // Retrieve a user entity internally
+    private AppUser findUserById(Long id) {
+
+        return appUserRepository.findByIdAndDeletedFalse(id).orElseThrow(() ->
+                new ResourceNotFoundException("User not found with ID: " + id));
+    }
+
+    // Register a new user
+    public AppUserResponse registerUser(RegisterRequest request) {
+
+        if(appUserRepository.existsByEmail(request.getEmail()))
+        {
+            throw new DuplicateResourceException("Email is already registered");
+        }
+
+        if(appUserRepository.existsByIdNumber(request.getIdNumber()))
+        {
+            throw new DuplicateResourceException("ID number is already registered");
+        }
+
+        AppUser appUser = new AppUser();
+
+        appUser.setFirstName(request.getFirstName());
+        appUser.setMiddleName(request.getMiddleName());
+        appUser.setLastName(request.getLastName());
+        appUser.setGender(request.getGender());
+        appUser.setBirthDate(request.getBirthDate());
+        appUser.setIdNumber(request.getIdNumber());
+        appUser.setAddress(request.getAddress());
+        appUser.setEmploymentStatus(request.getEmploymentStatus());
+        appUser.setEmail(request.getEmail());
+
+        // Hash the original password
+        appUser.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+
+        // Normal registration always creates a standard user
+        appUser.setRole(Role.APP_USER);
+
+        AppUser savedUser = appUserRepository.save(appUser);
+
+        return convertToResponse(savedUser);
+    }
+
+    // Retrieve all active, non-deleted user profiles
+    public List<AppUserResponse> getAllUsers() {
+
+        return appUserRepository.findByRoleAndDeletedFalse(Role.APP_USER).stream()
+                .map(this::convertToResponse).toList();
     }
 
     // Retrieve a user by ID
-    public AppUser getUserById(Long id) {
-        return appUserRepository.findById(id).orElseThrow(() ->
-                        new RuntimeException("User not found with ID: " + id));
+    public AppUserResponse getUserById(Long id) {
+
+        AppUser appUser = findUserById(id);
+
+        return convertToResponse(appUser);
     }
+
 
     // Retrieve a user by identity number
-    public AppUser getUserByIdNumber(String idNumber){
-        return appUserRepository.findByIdNumber(idNumber).orElseThrow(()
-                -> new RuntimeException("User not found with id number: " + idNumber));
+    public AppUserResponse getUserByIdNumber(String idNumber) {
+
+        AppUser appUser = appUserRepository.findByIdNumber(idNumber).filter(user -> !user.isDeleted())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with identity number"));
+
+        return convertToResponse(appUser);
     }
 
-    public AppUser updateUser(Long id, AppUser updatedUser){
+    // Update user profile
+    public AppUserResponse updateUser(Long id, UpdateUserRequest request) {
 
-        AppUser existingUser = getUserById(id);
+        AppUser existingUser = findUserById(id);
 
         // Check whether the new email belongs to another user
-        if (!existingUser.getEmail().equals(updatedUser.getEmail())
-                && appUserRepository.existsByEmail(updatedUser.getEmail())) {
+        if (!Objects.equals(existingUser.getEmail(), request.getEmail()) && appUserRepository.existsByEmail(request.getEmail()))
+        {
 
-            throw new IllegalArgumentException("Email is already registered");
+            throw new DuplicateResourceException("Email is already registered");
         }
 
-        existingUser.setFirstName(updatedUser.getFirstName());
-        existingUser.setMiddleName(updatedUser.getMiddleName());
-        existingUser.setLastName(updatedUser.getLastName());
-        existingUser.setEmail(updatedUser.getEmail());
-        existingUser.setAddress(updatedUser.getAddress());
-        existingUser.setEmploymentStatus(updatedUser.getEmploymentStatus());
+        existingUser.setFirstName(request.getFirstName());
+        existingUser.setMiddleName(request.getMiddleName());
+        existingUser.setLastName(request.getLastName());
+        existingUser.setEmail(request.getEmail());
+        existingUser.setAddress(request.getAddress());
+        existingUser.setEmploymentStatus(request.getEmploymentStatus());
 
-        return appUserRepository.save(existingUser);
+        AppUser updatedUser = appUserRepository.save(existingUser);
+
+        return convertToResponse(updatedUser);
     }
 
-    // Deactivate a user account
-    public AppUser deactivateUser(Long id){
+    // Deactivate a user
+    public AppUserResponse deactivateUser(Long id) {
 
-        AppUser existingUser = getUserById(id);
+        AppUser existingUser = findUserById(id);
+
+        if(!existingUser.isActive())
+        {
+            throw new IllegalArgumentException("User account is already deactivated");
+        }
 
         existingUser.setActive(false);
-        return appUserRepository.save(existingUser);
+
+        AppUser updatedUser = appUserRepository.save(existingUser);
+
+        return convertToResponse(updatedUser);
     }
 
-    public void ChangePassword(Long id, String currentPassword, String newPassword){
+    // Activate a user
+    public AppUserResponse activateUser(Long id) {
 
-        AppUser existingUser = getUserById(id);
+        AppUser existingUser = findUserById(id);
 
-        //Verify the current password
-        if(!passwordEncoder.matches(currentPassword, existingUser.getPasswordHash()))
+        if(existingUser.isActive())
         {
-            throw new IllegalArgumentException("Password is incorrect");
+            throw new IllegalArgumentException("User account is already activated");
+        }
+
+        existingUser.setActive(true);
+
+        AppUser updatedUser = appUserRepository.save(existingUser);
+
+        return convertToResponse(updatedUser);
+    }
+
+    // Change user password
+    public void changePassword(Long id, ChangePasswordRequest request) {
+
+        AppUser existingUser = findUserById(id);
+
+        // Prevent users from changing their password when inactive
+        if(!existingUser.isActive())
+        {
+            throw new IllegalArgumentException("Inactive users cannot change their password");
+        }
+
+        // Verify the current password
+        if(!passwordEncoder.matches(request.getCurrentPassword(), existingUser.getPasswordHash()))
+        {
+            throw new IllegalArgumentException("Current password is incorrect");
         }
 
         // Validate the new password
-        if(newPassword == null || newPassword.length() < 8 || newPassword.length() > 12)
+        String newPassword = request.getNewPassword();
+
+        if(newPassword == null || newPassword.length() < 8 || newPassword.length() > 72)
         {
-            throw new IllegalArgumentException("Password must be 8-12 characters");
+            throw new IllegalArgumentException("Password must be between 8 and 72 characters");
         }
 
         // Hash the new password
