@@ -5,9 +5,6 @@ import Sidebar from "../components/Sidebar";
 import AccountCard from "../components/AccountCard";
 
 import {getAccountTransactions, transferFunds, confirmTransaction, rejectTransaction} from "../services/transactionService";
-import investment from "../assets/investment.png";
-import calculator from "../assets/calculator.png";
-import analysis from "../assets/analysis.png";
 
 function Account() {
 
@@ -16,6 +13,11 @@ function Account() {
 
     // Selected account for viewing transaction history
     const [selectedAccountNumber, setSelectedAccountNumber] = useState("");
+
+    // Deposit form values
+    const [depositAccountNumber, setDepositAccountNumber] = useState("");
+    const [depositAmount, setDepositAmount] = useState("");
+    const [depositDescription, setDepositDescription] = useState("");
 
     // Transfer form values
     const [sourceAccountNumber, setSourceAccountNumber] = useState("");
@@ -35,6 +37,7 @@ function Account() {
 
     const [loading, setLoading] = useState(true);
     const [creating, setCreating] = useState(false);
+    const [depositing, setDepositing] = useState(false);
     const [transferring, setTransferring] = useState(false);
     const [processingTransaction, setProcessingTransaction] = useState(null);
 
@@ -92,6 +95,15 @@ function Account() {
                 setSelectedAccountNumber((previous) => previous || String(firstAccount));
 
                 setSourceAccountNumber((previous) => previous || String(firstAccount));
+
+                const activeAccount = response.data.find(
+                    (account) => account.active
+                );
+
+                if(activeAccount)
+                {
+                    setDepositAccountNumber((previous) => previous || String(activeAccount.accountNumber));
+                }
 
                 if(response.data.length > 1)
                 {
@@ -188,6 +200,11 @@ function Account() {
                 setDestinationAccountNumber(String(response.data.accountNumber));
             }
 
+            if(response.data.active && !depositAccountNumber)
+            {
+                setDepositAccountNumber(String(response.data.accountNumber));
+            }
+
             setSuccess("Your account has been created successfully.");
 
         }
@@ -198,6 +215,71 @@ function Account() {
         finally
         {
             setCreating(false);
+        }
+
+    };
+
+    // Deposit funds into one of the user's own accounts
+    const handleDeposit = async (event) => {
+
+        event.preventDefault();
+
+        setError("");
+        setSuccess("");
+
+        // Validate the selected account
+        if(!depositAccountNumber)
+        {
+            setError("Please select an account for your deposit.");
+            return;
+        }
+
+        // Validate the deposit amount
+        if(!depositAmount || !Number.isFinite(Number(depositAmount)) || Number(depositAmount) <= 0)
+        {
+            setError("Please enter a valid deposit amount.");
+            return;
+        }
+
+        try
+        {
+            setDepositing(true);
+
+            const depositData = {
+                accountNumber: Number(depositAccountNumber),
+                amount: Number(depositAmount),
+                description: depositDescription.trim()
+            };
+
+            // Submit the deposit to the backend
+            const response = await api.post("/transactions/deposit", depositData);
+
+            // Select the deposited account for transaction history
+            setSelectedAccountNumber(depositAccountNumber);
+
+            // Refresh account balances
+            const accountResponse = await api.get("/accounts/me");
+
+            setAccounts(accountResponse.data);
+
+            // Refresh transaction history for the deposited account
+            const updatedTransactions = await getAccountTransactions(depositAccountNumber);
+
+            setTransactions(updatedTransactions);
+
+            setSuccess(`Deposit completed successfully. Transaction status: ${response.data.status}.`);
+
+            setDepositAmount("");
+            setDepositDescription("");
+
+        }
+        catch(err)
+        {
+            setError(err.response?.data?.message || "Unable to complete your deposit.");
+        }
+        finally
+        {
+            setDepositing(false);
         }
 
     };
@@ -378,7 +460,7 @@ function Account() {
 
         });
 
-    // Only active accounts can be used for transfers
+    // Only active accounts can be used for deposits and transfers
     const activeAccounts = accounts.filter(
         (account) => account.active
     );
@@ -403,7 +485,7 @@ function Account() {
                         </h1>
 
                         <p className="text-sm text-gray-500 mt-1">
-                            Manage your accounts, transfers and transactions
+                            Manage your accounts, deposits, transfers and transactions
                         </p>
 
                     </div>
@@ -608,6 +690,141 @@ function Account() {
                                 ))}
 
                             </div>
+
+                        )}
+
+                    </section>
+
+                    {/* Deposit Funds Section */}
+                    <section className="bg-white rounded-xl border border-gray-200 p-6 mb-8">
+
+                        <h2 className="text-xl font-semibold">
+                            Deposit Funds
+                        </h2>
+
+                        <p className="text-sm text-gray-500 mt-1 mb-6">
+                            Add funds to one of your active accounts.
+                        </p>
+
+                        {activeAccounts.length === 0 ? (
+
+                            <div className="bg-gray-100 rounded-lg p-4 text-gray-600">
+                                You need an active account before you can make a deposit.
+                            </div>
+
+                        ) : (
+
+                            <form onSubmit={handleDeposit}>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+                                    {/* Deposit Account */}
+                                    <div>
+
+                                        <label
+                                            htmlFor="depositAccount"
+                                            className="block text-sm font-medium mb-2"
+                                        >
+                                            Select Account
+                                        </label>
+
+                                        <select
+                                            id="depositAccount"
+                                            value={depositAccountNumber}
+                                            onChange={(event) =>
+                                                setDepositAccountNumber(event.target.value)
+                                            }
+                                            required
+                                            className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-gray-400"
+                                        >
+
+                                            <option value="">
+                                                Select an account
+                                            </option>
+
+                                            {activeAccounts.map((account) => (
+
+                                                <option
+                                                    key={account.id}
+                                                    value={account.accountNumber}
+                                                >
+                                                    {account.accountType} - {account.accountNumber}
+                                                    {" "}({formatBalance(account.balance)})
+                                                </option>
+
+                                            ))}
+
+                                        </select>
+
+                                    </div>
+
+                                    {/* Deposit Amount */}
+                                    <div>
+
+                                        <label
+                                            htmlFor="depositAmount"
+                                            className="block text-sm font-medium mb-2"
+                                        >
+                                            Deposit Amount (ZAR)
+                                        </label>
+
+                                        <input
+                                            id="depositAmount"
+                                            type="number"
+                                            min="0.01"
+                                            step="0.01"
+                                            value={depositAmount}
+                                            onChange={(event) =>
+                                                setDepositAmount(event.target.value)
+                                            }
+                                            placeholder="Enter deposit amount"
+                                            required
+                                            className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-gray-400"
+                                        />
+
+                                    </div>
+
+                                    {/* Deposit Description */}
+                                    <div>
+
+                                        <label
+                                            htmlFor="depositDescription"
+                                            className="block text-sm font-medium mb-2"
+                                        >
+                                            Description
+                                        </label>
+
+                                        <input
+                                            id="depositDescription"
+                                            type="text"
+                                            maxLength="255"
+                                            value={depositDescription}
+                                            onChange={(event) =>
+                                                setDepositDescription(event.target.value)
+                                            }
+                                            placeholder="e.g. Personal deposit"
+                                            className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-gray-400"
+                                        />
+
+                                    </div>
+
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={depositing}
+                                    className="mt-6 bg-black text-white rounded-lg px-6 py-3 hover:bg-gray-800 disabled:bg-gray-400 transition-colors"
+                                >
+                                    {depositing
+                                        ? "Processing Deposit..."
+                                        : "Deposit Funds"}
+                                </button>
+
+                                <p className="text-xs text-gray-500 mt-3">
+                                    Deposits are completed immediately and recorded in your transaction history.
+                                </p>
+
+                            </form>
 
                         )}
 

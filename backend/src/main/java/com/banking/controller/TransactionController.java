@@ -1,5 +1,6 @@
 package com.banking.controller;
 
+import com.banking.dto.request.DepositRequest;
 import com.banking.dto.request.TransferRequest;
 import com.banking.dto.response.TransactionResponse;
 import com.banking.entity.Transaction;
@@ -34,10 +35,33 @@ public class TransactionController {
         response.setStatus(transaction.getStatus());
         response.setDescription(transaction.getDescription());
         response.setCreatedDate(transaction.getCreatedDate());
-        response.setSourceAccountNumber(transaction.getSourceAccount().getAccountNumber());
-        response.setDestinationAccountNumber(transaction.getDestinationAccount().getAccountNumber());
+
+        if(transaction.getSourceAccount() != null)
+        {
+            response.setSourceAccountNumber(transaction.getSourceAccount().getAccountNumber());
+        }
+
+        if(transaction.getDestinationAccount() != null)
+        {
+            response.setDestinationAccountNumber(transaction.getDestinationAccount().getAccountNumber());
+        }
 
         return response;
+    }
+
+    // Creates a deposit into an account belonging to the authenticated user
+    @PostMapping("/deposit")
+    public ResponseEntity<TransactionResponse> depositFunds(Principal principal, @Valid @RequestBody DepositRequest request) {
+
+        Transaction transaction = transactionService.depositFunds(
+                principal.getName(),
+                request.getAccountNumber(),
+                request.getAmount(),
+                request.getDescription());
+
+        TransactionResponse response = convertToResponse(transaction);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     // Creates a transfer request between two accounts
@@ -79,11 +103,11 @@ public class TransactionController {
     public ResponseEntity<List<TransactionResponse>> getTransactionsByAccountNumber(Principal principal, @PathVariable Integer accountNumber) {
 
         List<TransactionResponse> responses = transactionService.getTransactionsByAccount(
-                principal.getName(), accountNumber
-                        )
-                        .stream()
-                        .map(this::convertToResponse)
-                        .toList();
+                        principal.getName(), accountNumber
+                )
+                .stream()
+                .map(this::convertToResponse)
+                .toList();
 
         return ResponseEntity.ok(responses);
     }
@@ -93,9 +117,9 @@ public class TransactionController {
     public ResponseEntity<List<TransactionResponse>> getAllTransactions() {
 
         List<TransactionResponse> responses = transactionService.getAllTransactions()
-                        .stream()
-                        .map(this::convertToResponse)
-                        .toList();
+                .stream()
+                .map(this::convertToResponse)
+                .toList();
 
         return ResponseEntity.ok(responses);
     }
