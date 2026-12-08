@@ -20,5 +20,13 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     List<AppUser> findByRoleAndDeletedFalse(Role role);
 
+    List<AppUser> findByRoleAndDeletedTrue(Role role);
+
     Optional<AppUser> findByIdAndDeletedFalse(Long id);
+
+    // Count all non-deleted users with a specific role
+    long countByRoleAndDeletedFalse(Role role);
+
+    // Count active, non-deleted users with a specific role
+    long countByRoleAndActiveTrueAndDeletedFalse(Role role);
 }

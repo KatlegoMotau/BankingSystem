@@ -12,4 +12,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     List<Transaction> findBySourceAccount_AccountNumberOrDestinationAccount_AccountNumber(
             Integer sourceAccountNumber, Integer destinationAccountNumber);
+
+    // Retrieve transactions associated with a particular user's accounts
+    List<Transaction> findBySourceAccount_AppUser_IdOrDestinationAccount_AppUser_Id(
+            Long sourceUserId, Long destinationUserId);
 }

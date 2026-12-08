@@ -1,3 +1,4 @@
+
 package com.banking.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
@@ -9,15 +10,21 @@ public class ChangePasswordRequest {
     private String currentPassword;
 
     @NotBlank(message = "New password is required")
-    @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
+    @Size(min = 8, max = 72,
+            message = "Password must be between 8 and 72 characters")
     private String newPassword;
+
+    @NotBlank(message = "Password confirmation is required")
+    private String confirmPassword;
 
     public ChangePasswordRequest() {
     }
 
-    public ChangePasswordRequest(String currentPassword, String newPassword) {
+    public ChangePasswordRequest(String currentPassword, String newPassword, String confirmPassword) {
+
         this.currentPassword = currentPassword;
         this.newPassword = newPassword;
+        this.confirmPassword = confirmPassword;
     }
 
     public String getCurrentPassword() {
@@ -34,5 +41,13 @@ public class ChangePasswordRequest {
 
     public void setNewPassword(String newPassword) {
         this.newPassword = newPassword;
+    }
+
+    public String getConfirmPassword() {
+        return confirmPassword;
+    }
+
+    public void setConfirmPassword(String confirmPassword) {
+        this.confirmPassword = confirmPassword;
     }
 }
