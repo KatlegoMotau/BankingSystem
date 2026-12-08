@@ -4,6 +4,10 @@ import com.banking.dto.request.ChangePasswordRequest;
 import com.banking.dto.request.RegisterRequest;
 import com.banking.dto.request.UpdateUserRequest;
 import com.banking.dto.response.AppUserResponse;
+import com.banking.dto.response.ProfileResponse;
+import com.banking.dto.response.AdminCustomerDetailsResponse;
+import com.banking.dto.response.AccountResponse;
+import com.banking.dto.response.TransactionResponse;
 import com.banking.entity.AppUser;
 import com.banking.enums.Role;
 import com.banking.exception.DuplicateResourceException;
@@ -20,10 +24,15 @@ public class AppUserService {
 
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AccountService accountService;
+    private final TransactionService transactionService;
 
-    public AppUserService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder) {
+    public AppUserService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder, AccountService accountService, TransactionService transactionService) {
+
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
+        this.accountService = accountService;
+        this.transactionService = transactionService;
     }
 
     // Convert AppUser entity into AppUserResponse DTO
@@ -50,8 +59,25 @@ public class AppUserService {
     // Retrieve a user entity internally
     private AppUser findUserById(Long id) {
 
-        return appUserRepository.findByIdAndDeletedFalse(id).orElseThrow(() ->
-                new ResourceNotFoundException("User not found with ID: " + id));
+        return appUserRepository.findByIdAndDeletedFalse(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: " + id));
+    }
+
+    // Retrieve the currently authenticated user's complete profile
+    public ProfileResponse getCurrentUser(String email) {
+
+        AppUser appUser = appUserRepository.findByEmail(email).filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        return new ProfileResponse(
+                appUser.getId(),
+                appUser.getFirstName(),
+                appUser.getMiddleName(),
+                appUser.getLastName(),
+                appUser.getEmail(),
+                appUser.getAddress(),
+                appUser.getEmploymentStatus()
+        );
     }
 
     // Register a new user
@@ -90,11 +116,22 @@ public class AppUserService {
         return convertToResponse(savedUser);
     }
 
-    // Retrieve all active, non-deleted user profiles
+    // Retrieve all non-deleted user profiles
     public List<AppUserResponse> getAllUsers() {
 
-        return appUserRepository.findByRoleAndDeletedFalse(Role.APP_USER).stream()
-                .map(this::convertToResponse).toList();
+        return appUserRepository.findByRoleAndDeletedFalse(Role.APP_USER)
+                .stream()
+                .map(this::convertToResponse)
+                .toList();
+    }
+
+    // Retrieve all soft-deleted user profiles
+    public List<AppUserResponse> getDeletedUsers() {
+
+        return appUserRepository.findByRoleAndDeletedTrue(Role.APP_USER)
+                .stream()
+                .map(this::convertToResponse)
+                .toList();
     }
 
     // Retrieve a user by ID
@@ -105,25 +142,58 @@ public class AppUserService {
         return convertToResponse(appUser);
     }
 
+    // Retrieve complete customer details for ADMIN access
+    public AdminCustomerDetailsResponse getCustomerDetailsForAdmin(Long id) {
+
+        // Find the customer, including soft-deleted customers
+        AppUser appUser = appUserRepository.findById(id).orElseThrow(() ->
+                new ResourceNotFoundException("User not found with ID: " + id));
+
+        // Only standard customers can be retrieved through this method
+        if(appUser.getRole() != Role.APP_USER)
+        {
+            throw new ResourceNotFoundException("Customer not found with ID: " + id);
+        }
+
+        // Retrieve the customer's profile
+        AppUserResponse userResponse = convertToResponse(appUser);
+
+        // Retrieve the customer's accounts
+        List<AccountResponse> accounts = accountService.getAccountsByUserIdForAdmin(id);
+
+        // Retrieve the customer's transaction history
+        List<TransactionResponse> transactions = transactionService.getTransactionsByUserIdForAdmin(id);
+
+        // Combine all customer information into one response
+        return new AdminCustomerDetailsResponse(
+                userResponse,
+                appUser.getCreatedDate(),
+                appUser.isDeleted(),
+                accounts,
+                transactions
+        );
+    }
 
     // Retrieve a user by identity number
     public AppUserResponse getUserByIdNumber(String idNumber) {
 
-        AppUser appUser = appUserRepository.findByIdNumber(idNumber).filter(user -> !user.isDeleted())
+        AppUser appUser = appUserRepository.findByIdNumber(idNumber)
+                .filter(user -> !user.isDeleted())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with identity number"));
 
         return convertToResponse(appUser);
     }
 
-    // Update user profile
-    public AppUserResponse updateUser(Long id, UpdateUserRequest request) {
+    // Update the currently authenticated user's profile
+    public ProfileResponse updateUser(String email, UpdateUserRequest request) {
 
-        AppUser existingUser = findUserById(id);
+        AppUser existingUser = appUserRepository.findByEmail(email)
+                .filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         // Check whether the new email belongs to another user
         if (!Objects.equals(existingUser.getEmail(), request.getEmail()) && appUserRepository.existsByEmail(request.getEmail()))
         {
-
             throw new DuplicateResourceException("Email is already registered");
         }
 
@@ -136,7 +206,15 @@ public class AppUserService {
 
         AppUser updatedUser = appUserRepository.save(existingUser);
 
-        return convertToResponse(updatedUser);
+        return new ProfileResponse(
+                updatedUser.getId(),
+                updatedUser.getFirstName(),
+                updatedUser.getMiddleName(),
+                updatedUser.getLastName(),
+                updatedUser.getEmail(),
+                updatedUser.getAddress(),
+                updatedUser.getEmploymentStatus()
+        );
     }
 
     // Deactivate a user
@@ -173,29 +251,88 @@ public class AppUserService {
         return convertToResponse(updatedUser);
     }
 
-    // Change user password
-    public void changePassword(Long id, ChangePasswordRequest request) {
+    // Soft-delete a user
+    public AppUserResponse softDeleteUser(Long id) {
 
         AppUser existingUser = findUserById(id);
 
-        // Prevent users from changing their password when inactive
-        if(!existingUser.isActive())
+        // Only standard users can be soft-deleted
+        if(existingUser.getRole() != Role.APP_USER)
         {
-            throw new IllegalArgumentException("Inactive users cannot change their password");
+            throw new IllegalArgumentException("Only standard users can be deleted");
         }
 
+        // Prevent the user from logging in
+        existingUser.setActive(false);
+
+        // Mark the user as deleted without removing their records
+        existingUser.setDeleted(true);
+
+        AppUser updatedUser = appUserRepository.save(existingUser);
+
+        return convertToResponse(updatedUser);
+    }
+
+    // Restore a soft-deleted user
+    public AppUserResponse restoreUser(Long id) {
+
+        // Find the user, including soft-deleted users
+        AppUser existingUser = appUserRepository.findById(id).orElseThrow(() ->
+                new ResourceNotFoundException("User not found with ID: " + id));
+
+        // Only standard users can be restored
+        if(existingUser.getRole() != Role.APP_USER)
+        {
+            throw new IllegalArgumentException("Only standard users can be restored");
+        }
+
+        // Check whether the user is already restored
+        if(!existingUser.isDeleted())
+        {
+            throw new IllegalArgumentException("User account is not deleted");
+        }
+
+        // Restore the user without automatically activating the account
+        existingUser.setDeleted(false);
+        existingUser.setActive(false);
+
+        AppUser updatedUser = appUserRepository.save(existingUser);
+
+        return convertToResponse(updatedUser);
+    }
+
+    // Change the currently authenticated user's password
+    public void changePassword(String email, ChangePasswordRequest request) {
+
+        AppUser existingUser = appUserRepository.findByEmail(email)
+                .filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
         // Verify the current password
-        if(!passwordEncoder.matches(request.getCurrentPassword(), existingUser.getPasswordHash()))
+        if (!passwordEncoder.matches(request.getCurrentPassword(), existingUser.getPasswordHash()))
         {
             throw new IllegalArgumentException("Current password is incorrect");
         }
 
-        // Validate the new password
+        // Retrieve the new password
         String newPassword = request.getNewPassword();
 
-        if(newPassword == null || newPassword.length() < 8 || newPassword.length() > 72)
+        // Validate the new password
+        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 72)
         {
             throw new IllegalArgumentException("Password must be between 8 and 72 characters");
+        }
+
+        // Confirm that both new passwords match
+        if (!newPassword.equals(request.getConfirmPassword()))
+        {
+            throw new IllegalArgumentException("New passwords do not match");
+        }
+
+        // Prevent reusing the current password
+        if (passwordEncoder.matches(newPassword, existingUser.getPasswordHash()))
+        {
+            throw new IllegalArgumentException("New password must be different from the current password");
         }
 
         // Hash the new password

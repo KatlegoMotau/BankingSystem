@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.List;
 
 @RestController
@@ -41,55 +42,60 @@ public class TransactionController {
 
     // Creates a transfer request between two accounts
     @PostMapping("/transfer")
-    public ResponseEntity<TransactionResponse> transferFunds(@RequestParam Long userId, @Valid @RequestBody TransferRequest request) {
+    public ResponseEntity<TransactionResponse> transferFunds(Principal principal, @Valid @RequestBody TransferRequest request) {
 
-        Transaction transaction = transactionService.transferFunds(userId, request.getSourceAccountNumber(), request.getDestinationAccountNumber(), request.getAmount());
+        Transaction transaction = transactionService.transferFunds(
+                principal.getName(),
+                request.getSourceAccountNumber(),
+                request.getDestinationAccountNumber(),
+                request.getAmount(),
+                request.getDescription());
 
         TransactionResponse response = convertToResponse(transaction);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // Retrieves a transaction using its database ID
+    // Retrieves a transaction by ID belonging to the authenticated user
     @GetMapping("/{id}")
-    public ResponseEntity<TransactionResponse> getTransactionById(@PathVariable Long id) {
+    public ResponseEntity<TransactionResponse> getTransactionById(Principal principal, @PathVariable Long id) {
 
-        Transaction transaction = transactionService.getTransactionById(id);
+        Transaction transaction = transactionService.getTransactionById(principal.getName(), id);
 
-        TransactionResponse response = convertToResponse(transaction);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(convertToResponse(transaction));
     }
 
-    // Retrieves a transaction using its unique reference number
+    // Retrieves a transaction using its reference number
     @GetMapping("/reference/{referenceNumber}")
-    public ResponseEntity<TransactionResponse> getTransactionByReferenceNumber(@PathVariable String referenceNumber) {
+    public ResponseEntity<TransactionResponse> getTransactionByReferenceNumber(Principal principal, @PathVariable String referenceNumber) {
 
-        Transaction transaction = transactionService.getTransactionByReference(referenceNumber);
+        Transaction transaction = transactionService.getTransactionByReference(principal.getName(), referenceNumber);
 
-        TransactionResponse response = convertToResponse(transaction);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(convertToResponse(transaction));
     }
 
-    // Retrieves all transactions involving a particular account
+    // Retrieves transactions involving the authenticated user's account
     @GetMapping("/account/{accountNumber}")
-    public ResponseEntity<List<TransactionResponse>> getTransactionsByAccountNumber(@PathVariable Integer accountNumber) {
+    public ResponseEntity<List<TransactionResponse>> getTransactionsByAccountNumber(Principal principal, @PathVariable Integer accountNumber) {
 
-        List<Transaction> transactions = transactionService.getTransactionsByAccount(accountNumber);
-
-        List<TransactionResponse> responses = transactions.stream().map(this::convertToResponse).toList();
+        List<TransactionResponse> responses = transactionService.getTransactionsByAccount(
+                principal.getName(), accountNumber
+                        )
+                        .stream()
+                        .map(this::convertToResponse)
+                        .toList();
 
         return ResponseEntity.ok(responses);
     }
 
-    // Retrieves all transactions
+    // Retrieves all transactions - ADMIN only
     @GetMapping
     public ResponseEntity<List<TransactionResponse>> getAllTransactions() {
 
-        List<Transaction> transactions = transactionService.getAllTransactions();
-
-        List<TransactionResponse> responses = transactions.stream().map(this::convertToResponse).toList();
+        List<TransactionResponse> responses = transactionService.getAllTransactions()
+                        .stream()
+                        .map(this::convertToResponse)
+                        .toList();
 
         return ResponseEntity.ok(responses);
     }

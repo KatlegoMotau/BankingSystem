@@ -1,4 +1,3 @@
-
 package com.banking.service;
 
 import com.banking.dto.request.AccountRequest;
@@ -56,6 +55,14 @@ public class AccountService {
             throw new IllegalArgumentException("Cannot create an account for an inactive user");
         }
 
+        // Check whether the user has reached the maximum account limit
+        long accountCount = accountRepository.findByAppUser_Id(userId).size();
+
+        if(accountCount >= 3)
+        {
+            throw new IllegalArgumentException("You cannot create more than three accounts");
+        }
+
         // Get account type from request
         if(request == null || request.getAccountType() == null)
         {
@@ -75,7 +82,7 @@ public class AccountService {
 
         account.setAccountNumber(generateAccountNumber());
         account.setAccountType(accountType);
-        account.setBalance(request.getBalance());
+        account.setBalance(BigDecimal.ZERO);
         account.setAppUser(appUser);
 
         // Save account and return response DTO
@@ -92,7 +99,6 @@ public class AccountService {
         do
         {
             accountNumber = 10_000_000 + RANDOM.nextInt(90_000_000);
-
         }
         while(accountRepository.existsByAccountNumber(accountNumber));
 
@@ -122,12 +128,99 @@ public class AccountService {
         return accounts.stream().map(this::convertToResponse).toList();
     }
 
+    // Retrieve all accounts belonging to a customer for ADMIN access
+    public List<AccountResponse> getAccountsByUserIdForAdmin(Long userId) {
+
+        // Find the user, including soft-deleted users
+        appUserRepository.findById(userId).orElseThrow(() ->
+                new ResourceNotFoundException("User not found with ID: " + userId));
+
+        // Retrieve the customer's accounts
+        List<Account> accounts = accountRepository.findByAppUser_Id(userId);
+
+        // Convert each account into an AccountResponse
+        return accounts.stream().map(this::convertToResponse).toList();
+    }
+
     // Retrieve all accounts
     public List<AccountResponse> getAllAccounts() {
 
         List<Account> accounts = accountRepository.findAll();
 
         return accounts.stream().map(this::convertToResponse).toList();
+    }
+
+    // Retrieve accounts belonging to the currently authenticated user
+    public List<AccountResponse> getAccountsByUserEmail(String email) {
+
+        AppUser appUser = appUserRepository.findByEmail(email).filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        List<Account> accounts = accountRepository.findByAppUser_Id(appUser.getId());
+
+        return accounts.stream()
+                .map(this::convertToResponse)
+                .toList();
+    }
+
+    public AccountResponse createAccountByUserEmail(String email, AccountRequest request) {
+
+        AppUser appUser = appUserRepository.findByEmail(email).filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        return createAccount(appUser.getId(), request);
+    }
+
+    // Find an account belonging to the authenticated user
+    private Account findOwnedAccount(Integer accountNumber, String email) {
+
+        AppUser appUser = appUserRepository.findByEmail(email).filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        Account account = accountRepository.findByAccountNumber(accountNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+
+        // Prevent users from accessing another user's account
+        if(!account.getAppUser().getId().equals(appUser.getId()))
+        {
+            throw new ResourceNotFoundException("Account not found");
+        }
+
+        return account;
+    }
+
+    // Deactivate an account
+    public AccountResponse deactivateAccount(Integer accountNumber, String email) {
+
+        Account account = findOwnedAccount(accountNumber, email);
+
+        if(!account.isActive())
+        {
+            throw new IllegalArgumentException("Account is already deactivated");
+        }
+
+        account.setActive(false);
+
+        Account updatedAccount = accountRepository.save(account);
+
+        return convertToResponse(updatedAccount);
+    }
+
+    // Activate an account
+    public AccountResponse activateAccount(Integer accountNumber, String email) {
+
+        Account account = findOwnedAccount(accountNumber, email);
+
+        if(account.isActive())
+        {
+            throw new IllegalArgumentException("Account is already activated");
+        }
+
+        account.setActive(true);
+
+        Account updatedAccount = accountRepository.save(account);
+
+        return convertToResponse(updatedAccount);
     }
 }
 

@@ -2,11 +2,13 @@ package com.banking.service;
 
 import com.banking.dto.response.TransactionConfirmationResponse;
 import com.banking.entity.Account;
+import com.banking.entity.AppUser;
 import com.banking.entity.Transaction;
 import com.banking.entity.TransactionConfirmation;
 import com.banking.enums.TransactionStatus;
 import com.banking.exception.ResourceNotFoundException;
 import com.banking.repository.AccountRepository;
+import com.banking.repository.AppUserRepository;
 import com.banking.repository.TransactionConfirmationRepository;
 import com.banking.repository.TransactionRepository;
 import org.springframework.stereotype.Service;
@@ -20,11 +22,14 @@ public class TransactionConfirmationService {
     private final TransactionConfirmationRepository confirmationRepository;
     private final TransactionRepository transactionRepository;
     private final AccountRepository accountRepository;
+    private final AppUserRepository appUserRepository;
 
-    public TransactionConfirmationService(TransactionConfirmationRepository confirmationRepository, TransactionRepository transactionRepository, AccountRepository accountRepository) {
+    public TransactionConfirmationService(TransactionConfirmationRepository confirmationRepository, TransactionRepository transactionRepository, AccountRepository accountRepository, AppUserRepository appUserRepository) {
+
         this.confirmationRepository = confirmationRepository;
         this.transactionRepository = transactionRepository;
         this.accountRepository = accountRepository;
+        this.appUserRepository = appUserRepository;
     }
 
     // Convert TransactionConfirmation entity into response DTO
@@ -43,27 +48,44 @@ public class TransactionConfirmationService {
         return response;
     }
 
+    // Find the authenticated user
+    private AppUser getAuthenticatedUser(String email) {
+
+        return appUserRepository.findByEmail(email)
+                .filter(user -> !user.isDeleted() && user.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    }
+
+    // Check whether the authenticated user owns both accounts
+    private void validateAccountOwnership(Account sourceAccount, Account destinationAccount, AppUser user) {
+
+        if(!sourceAccount.getAppUser().getId().equals(user.getId()) || !destinationAccount.getAppUser().getId().equals(user.getId()))
+        {
+            throw new ResourceNotFoundException("Transaction not found");
+        }
+    }
+
     // Confirm a pending transaction
     @Transactional
-    public TransactionConfirmationResponse confirmTransaction(Long transactionId, Long userId) {
+    public TransactionConfirmationResponse confirmTransaction(Long transactionId, String email) {
+
+        // Find the authenticated user
+        AppUser user = getAuthenticatedUser(email);
 
         // Find the transaction
-        Transaction transaction = transactionRepository.findById(transactionId).orElseThrow(() ->
-                new ResourceNotFoundException("Transaction not found"));
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Transaction not found"));
 
         // Find the confirmation record
-        TransactionConfirmation confirmation = confirmationRepository.findByTransaction_Id(transactionId).orElseThrow(() ->
-                new ResourceNotFoundException("Confirmation record not found"));
+        TransactionConfirmation confirmation = confirmationRepository.findByTransaction_Id(transactionId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Confirmation record not found"));
 
         // Get the source and destination accounts
         Account sourceAccount = transaction.getSourceAccount();
         Account destinationAccount = transaction.getDestinationAccount();
 
-        // Check whether the user owns the source account
-        if(!sourceAccount.getAppUser().getId().equals(userId))
-        {
-            throw new IllegalArgumentException("You are not authorised to confirm this transaction");
-        }
+        // Check whether the user owns both accounts
+        validateAccountOwnership(sourceAccount, destinationAccount, user);
 
         // Check whether the transaction is pending
         if(transaction.getStatus() != TransactionStatus.PENDING)
@@ -106,7 +128,7 @@ public class TransactionConfirmationService {
         // Update confirmation details
         confirmation.setConfirmationStatus(TransactionConfirmation.ConfirmationStatus.CONFIRMED);
 
-        confirmation.setConfirmedBy(sourceAccount.getAppUser());
+        confirmation.setConfirmedBy(user);
         confirmation.setConfirmationDate(LocalDateTime.now());
 
         TransactionConfirmation savedConfirmation = confirmationRepository.save(confirmation);
@@ -116,22 +138,26 @@ public class TransactionConfirmationService {
 
     // Reject a pending transaction
     @Transactional
-    public TransactionConfirmationResponse rejectTransaction(Long transactionId, Long userId) {
+    public TransactionConfirmationResponse rejectTransaction(Long transactionId, String email) {
+
+        // Find the authenticated user
+        AppUser user = getAuthenticatedUser(email);
 
         // Find the transaction
-        Transaction transaction = transactionRepository.findById(transactionId).orElseThrow(() ->
-                new ResourceNotFoundException("Transaction not found"));
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Transaction not found"));
 
         // Find the confirmation record
-        TransactionConfirmation confirmation = confirmationRepository.findByTransaction_Id(transactionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Confirmation record not found"));
+        TransactionConfirmation confirmation =
+                confirmationRepository.findByTransaction_Id(transactionId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Confirmation record not found"));
 
-        // Check whether the user owns the source account
-        if(!transaction.getSourceAccount().getAppUser().getId().equals(userId))
-        {
+        // Get the source and destination accounts
+        Account sourceAccount = transaction.getSourceAccount();
+        Account destinationAccount = transaction.getDestinationAccount();
 
-            throw new IllegalArgumentException("You are not authorised to reject this transaction");
-        }
+        // Check whether the user owns both accounts
+        validateAccountOwnership(sourceAccount, destinationAccount, user);
 
         // Check whether the transaction is pending
         if(transaction.getStatus() != TransactionStatus.PENDING)
@@ -140,8 +166,8 @@ public class TransactionConfirmationService {
         }
 
         // Check whether the confirmation is pending
-        if(confirmation.getConfirmationStatus() != TransactionConfirmation.ConfirmationStatus.PENDING)
-        {
+        if (confirmation.getConfirmationStatus() != TransactionConfirmation.ConfirmationStatus.PENDING) {
+
             throw new IllegalArgumentException("This confirmation has already been processed");
         }
 
@@ -152,8 +178,7 @@ public class TransactionConfirmationService {
         // Update confirmation details
         confirmation.setConfirmationStatus(TransactionConfirmation.ConfirmationStatus.REJECTED);
 
-        confirmation.setConfirmedBy(transaction.getSourceAccount().getAppUser());
-
+        confirmation.setConfirmedBy(user);
         confirmation.setConfirmationDate(LocalDateTime.now());
 
         TransactionConfirmation savedConfirmation = confirmationRepository.save(confirmation);
@@ -161,4 +186,3 @@ public class TransactionConfirmationService {
         return convertToResponse(savedConfirmation);
     }
 }
-
