@@ -50,11 +50,81 @@ public class TransactionService {
         }
     }
 
-    // Check whether both accounts in a transaction belong to the user
+    // Check whether the accounts in a transaction belong to the user
     private void validateTransactionOwnership(Transaction transaction, AppUser user) {
 
-        validateAccountOwnership(transaction.getSourceAccount(), user);
-        validateAccountOwnership(transaction.getDestinationAccount(), user);
+        if(transaction.getSourceAccount() != null)
+        {
+            validateAccountOwnership(transaction.getSourceAccount(), user);
+        }
+
+        if(transaction.getDestinationAccount() != null)
+        {
+            validateAccountOwnership(transaction.getDestinationAccount(), user);
+        }
+    }
+
+    // Deposit simulated funds into an account
+    @Transactional
+    public Transaction depositFunds(String email, Integer accountNumber, BigDecimal amount, String description) {
+
+        AppUser user = getAuthenticatedUser(email);
+
+        // Validate the deposit amount
+        if(amount == null || amount.compareTo(BigDecimal.ZERO) <= 0)
+        {
+            throw new IllegalArgumentException("Deposit amount must be greater than zero");
+        }
+
+        // Validate the account number
+        if(accountNumber == null)
+        {
+            throw new IllegalArgumentException("Account number is required");
+        }
+
+        // Find the selected account
+        Account account = accountRepository.findByAccountNumber(accountNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+
+        // Verify account ownership
+        validateAccountOwnership(account, user);
+
+        // Check whether the account is active
+        if(!account.isActive())
+        {
+            throw new IllegalArgumentException("Cannot deposit into an inactive account");
+        }
+
+        // Update the account balance
+        account.setBalance(account.getBalance().add(amount));
+
+        // Save the updated account
+        accountRepository.save(account);
+
+        // Create a deposit transaction record
+        Transaction transaction = new Transaction();
+
+        transaction.setReferenceNumber(UUID.randomUUID().toString());
+        transaction.setTransactionType("DEPOSIT");
+        transaction.setAmount(amount);
+        transaction.setStatus(TransactionStatus.COMPLETED);
+
+        // Use the supplied description or a default description
+        if(description == null || description.isBlank())
+        {
+            transaction.setDescription("Account deposit");
+        }
+        else
+        {
+            transaction.setDescription(description.trim());
+        }
+
+        // A deposit does not have a source account
+        transaction.setSourceAccount(null);
+        transaction.setDestinationAccount(account);
+
+        // Save the transaction record
+        return transactionRepository.save(transaction);
     }
 
     // Transfer simulated funds between two accounts
